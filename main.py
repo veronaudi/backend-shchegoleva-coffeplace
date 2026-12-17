@@ -1,15 +1,21 @@
-from fastapi import FastAPI, HTTPException, Query
-from pydantic import BaseModel, Field
-from typing import List, Optional
 import time
+from datetime import datetime
+from typing import List, Optional
+
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
 app = FastAPI(title="Coffee Shop API", docs_url="/docs")
 
-# Модели данных
+# ---------- Модели ----------
 class MenuItemBase(BaseModel):
-    name: str = Field(..., min_length=1, description="Название позиции")
-    price: float = Field(..., gt=0, description="Цена должна быть больше 0")
-    category: Optional[str] = "general"
+    name: str = Field(..., min_length=1)
+    price: float = Field(..., gt=0)
+    category: Optional[str] = "coffee"
+    stock: int = Field(0, ge=0)
+    description: Optional[str] = ""
 
 class MenuItemCreate(MenuItemBase):
     pass
@@ -17,35 +23,46 @@ class MenuItemCreate(MenuItemBase):
 class MenuItem(MenuItemBase):
     id: int
 
-# "База данных" в памяти
+class MenuItemUpdate(BaseModel):
+    name: Optional[str] = None
+    price: Optional[float] = None
+    category: Optional[str] = None
+    stock: Optional[int] = None
+    description: Optional[str] = None
+
+# ---------- Хранилище ----------
 db: List[MenuItem] = []
 next_id = 1
 
-# Middleware для логирования (★★)
+# ---------- Логирование ----------
 @app.middleware("http")
-async def log_requests(request, call_next):
+async def log_requests(request: Request, call_next):
     start_time = time.time()
     response = await call_next(request)
     process_time = (time.time() - start_time) * 1000
     print(f"{request.method} {request.url.path} {response.status_code} {process_time:.1f}ms")
     return response
 
-# GET /health
+# ---------- 422 -> 400 ----------
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    return JSONResponse(status_code=400, content={"detail": exc.errors()})
+
+# ---------- Health ----------
 @app.get("/health")
 def health_check():
     return {"status": "ok"}
 
-# POST /api/menu_items (создание)
-@app.post("/api/menu_items", status_code=201, response_model=MenuItem)
+# ---------- CRUD ----------
+@app.post("/api/items", status_code=201, response_model=MenuItem)
 def create_item(item: MenuItemCreate):
     global next_id
-    new_item = MenuItem(id=next_id, **item.dict())
+    new_item = MenuItem(id=next_id, **item.model_dump())
     db.append(new_item)
     next_id += 1
     return new_item
 
-# GET /api/menu_items (список с пагинацией и фильтром ★)
-@app.get("/api/menu_items", response_model=List[MenuItem])
+@app.get("/api/items", response_model=List[MenuItem])
 def get_items(
     limit: int = Query(10, ge=1),
     offset: int = Query(0, ge=0),
@@ -54,28 +71,36 @@ def get_items(
     result = db
     if category:
         result = [i for i in result if i.category == category]
-    return result[offset : offset + limit]
+    return result[offset: offset + limit]
 
-# GET /api/menu_items/{id}
-@app.get("/api/menu_items/{item_id}", response_model=MenuItem)
+@app.get("/api/items/{item_id}", response_model=MenuItem)
 def get_item(item_id: int):
     for item in db:
         if item.id == item_id:
             return item
     raise HTTPException(status_code=404, detail="Item not found")
 
-# PUT /api/menu_items/{id} (обновление)
-@app.put("/api/menu_items/{item_id}", response_model=MenuItem)
+@app.put("/api/items/{item_id}", response_model=MenuItem)
 def update_item(item_id: int, item: MenuItemCreate):
-    for index, existing_item in enumerate(db):
-        if existing_item.id == item_id:
-            updated_item = MenuItem(id=item_id, **item.dict())
-            db[index] = updated_item
-            return updated_item
+    for index, existing in enumerate(db):
+        if existing.id == item_id:
+            updated = MenuItem(id=item_id, **item.model_dump())
+            db[index] = updated
+            return updated
     raise HTTPException(status_code=404, detail="Item not found")
 
-# DELETE /api/menu_items/{id} (удаление)
-@app.delete("/api/menu_items/{item_id}", status_code=204)
+@app.patch("/api/items/{item_id}", response_model=MenuItem)
+def patch_item(item_id: int, patch: MenuItemUpdate):
+    for index, existing in enumerate(db):
+        if existing.id == item_id:
+            data = existing.model_dump()
+            data.update({k: v for k, v in patch.model_dump(exclude_unset=True).items()})
+            updated = MenuItem(**data)
+            db[index] = updated
+            return updated
+    raise HTTPException(status_code=404, detail="Item not found")
+
+@app.delete("/api/items/{item_id}", status_code=204)
 def delete_item(item_id: int):
     for index, item in enumerate(db):
         if item.id == item_id:
