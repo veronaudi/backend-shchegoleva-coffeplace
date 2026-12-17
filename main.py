@@ -1,109 +1,207 @@
-import time
+import os
 from datetime import datetime
 from typing import List, Optional
-
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from dotenv import load_dotenv
+load_dotenv()
 
-app = FastAPI(title="Coffee Shop API", docs_url="/docs")
+from db import get_conn, init_db
+
+
+app = FastAPI(title="Coffee Shop API")
+
+
+@app.on_event("startup")
+def startup():
+    init_db()
+
 
 # ---------- Модели ----------
-class MenuItemBase(BaseModel):
+class MenuItemCreate(BaseModel):
     name: str = Field(..., min_length=1)
     price: float = Field(..., gt=0)
     category: Optional[str] = "coffee"
     stock: int = Field(0, ge=0)
     description: Optional[str] = ""
+    is_available: Optional[bool] = True
 
-class MenuItemCreate(MenuItemBase):
-    pass
 
-class MenuItem(MenuItemBase):
+class MenuItemOut(BaseModel):
     id: int
+    name: str
+    price: float
+    category: str
+    stock: int
+    description: str
+    is_available: bool
 
-class MenuItemUpdate(BaseModel):
-    name: Optional[str] = None
-    price: Optional[float] = None
-    category: Optional[str] = None
-    stock: Optional[int] = None
-    description: Optional[str] = None
 
-# ---------- Хранилище ----------
-db: List[MenuItem] = []
-next_id = 1
+class OrderCreate(BaseModel):
+    client: str = Field(..., min_length=1)
+    quantity: int = Field(..., gt=0)
 
-# ---------- Логирование ----------
-@app.middleware("http")
-async def log_requests(request: Request, call_next):
-    start_time = time.time()
-    response = await call_next(request)
-    process_time = (time.time() - start_time) * 1000
-    print(f"{request.method} {request.url.path} {response.status_code} {process_time:.1f}ms")
-    return response
+
+class OrderOut(BaseModel):
+    id: int
+    item_id: int
+    client: str
+    quantity: int
+    created_at: str
+
 
 # ---------- 422 -> 400 ----------
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
     return JSONResponse(status_code=400, content={"detail": exc.errors()})
 
+
 # ---------- Health ----------
 @app.get("/health")
-def health_check():
+def health():
     return {"status": "ok"}
 
-# ---------- CRUD ----------
-@app.post("/api/items", status_code=201, response_model=MenuItem)
-def create_item(item: MenuItemCreate):
-    global next_id
-    new_item = MenuItem(id=next_id, **item.model_dump())
-    db.append(new_item)
-    next_id += 1
-    return new_item
 
-@app.get("/api/items", response_model=List[MenuItem])
-def get_items(
-    limit: int = Query(10, ge=1),
-    offset: int = Query(0, ge=0),
-    category: Optional[str] = None
-):
-    result = db
+# ---------- Вспомогательное ----------
+def row_to_item(row) -> dict:
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "price": row["price"],
+        "category": row["category"],
+        "stock": row["stock"],
+        "description": row["description"],
+        "is_available": bool(row["is_available"]),
+    }
+
+
+def row_to_order(row) -> dict:
+    return {
+        "id": row["id"],
+        "item_id": row["item_id"],
+        "client": row["client"],
+        "quantity": row["quantity"],
+        "created_at": row["created_at"],
+    }
+
+
+# ---------- Items CRUD ----------
+@app.post("/api/items", status_code=201, response_model=MenuItemOut)
+def create_item(payload: MenuItemCreate):
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO items (name, price, category, stock, description, is_available)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                payload.name,
+                payload.price,
+                payload.category or "coffee",
+                payload.stock,
+                payload.description or "",
+                1 if payload.is_available else 0,
+            ),
+        )
+        item_id = cur.lastrowid
+        row = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
+        return row_to_item(row)
+
+
+@app.get("/api/items", response_model=List[MenuItemOut])
+def list_items(category: Optional[str] = None, available: Optional[bool] = None):
+    query = "SELECT * FROM items"
+    params = []
+    conditions = []
     if category:
-        result = [i for i in result if i.category == category]
-    return result[offset: offset + limit]
+        conditions.append("category = ?")
+        params.append(category)
+    if available is True:
+        conditions.append("is_available = 1 AND stock > 0")
+    if conditions:
+        query += " WHERE " + " AND ".join(conditions)
+    query += " ORDER BY id"
 
-@app.get("/api/items/{item_id}", response_model=MenuItem)
+    with get_conn() as conn:
+        rows = conn.execute(query, params).fetchall()
+        return [row_to_item(r) for r in rows]
+
+
+@app.get("/api/items/{item_id}", response_model=MenuItemOut)
 def get_item(item_id: int):
-    for item in db:
-        if item.id == item_id:
-            return item
-    raise HTTPException(status_code=404, detail="Item not found")
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Item not found")
+        return row_to_item(row)
 
-@app.put("/api/items/{item_id}", response_model=MenuItem)
-def update_item(item_id: int, item: MenuItemCreate):
-    for index, existing in enumerate(db):
-        if existing.id == item_id:
-            updated = MenuItem(id=item_id, **item.model_dump())
-            db[index] = updated
-            return updated
-    raise HTTPException(status_code=404, detail="Item not found")
 
-@app.patch("/api/items/{item_id}", response_model=MenuItem)
-def patch_item(item_id: int, patch: MenuItemUpdate):
-    for index, existing in enumerate(db):
-        if existing.id == item_id:
-            data = existing.model_dump()
-            data.update({k: v for k, v in patch.model_dump(exclude_unset=True).items()})
-            updated = MenuItem(**data)
-            db[index] = updated
-            return updated
-    raise HTTPException(status_code=404, detail="Item not found")
+@app.patch("/api/items/{item_id}", response_model=MenuItemOut)
+def patch_item(item_id: int, payload: MenuItemCreate):
+    with get_conn() as conn:
+        existing = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Item not found")
+        conn.execute(
+            """
+            UPDATE items
+            SET name = ?, price = ?, category = ?, stock = ?, description = ?, is_available = ?
+            WHERE id = ?
+            """,
+            (
+                payload.name,
+                payload.price,
+                payload.category or existing["category"],
+                payload.stock,
+                payload.description or "",
+                1 if payload.is_available else 0,
+                item_id,
+            ),
+        )
+        row = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
+        return row_to_item(row)
+
 
 @app.delete("/api/items/{item_id}", status_code=204)
 def delete_item(item_id: int):
-    for index, item in enumerate(db):
-        if item.id == item_id:
-            del db[index]
-            return
-    raise HTTPException(status_code=404, detail="Item not found")
+    with get_conn() as conn:
+        cur = conn.execute("DELETE FROM items WHERE id = ?", (item_id,))
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Item not found")
+
+
+# ---------- Вложенный маршрут: заказы ----------
+@app.post("/api/items/{item_id}/orders", status_code=201, response_model=OrderOut)
+def create_order(item_id: int, payload: OrderCreate):
+    with get_conn() as conn:
+        item = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
+        if not item:
+            raise HTTPException(status_code=404, detail="Item not found")
+        if not item["is_available"] or item["stock"] <= 0:
+            raise HTTPException(status_code=409, detail="Позиция отсутствует в наличии")
+
+        created_at = datetime.utcnow().isoformat()
+        cur = conn.execute(
+            """
+            INSERT INTO orders (item_id, client, quantity, created_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (item_id, payload.client, payload.quantity, created_at),
+        )
+        order_id = cur.lastrowid
+        row = conn.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
+        return row_to_order(row)
+
+
+@app.get("/api/items/{item_id}/orders", response_model=List[OrderOut])
+def list_orders(item_id: int):
+    with get_conn() as conn:
+        item = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
+        if not item:
+            raise HTTPException(status_code=404, detail="Item not found")
+        rows = conn.execute(
+            "SELECT * FROM orders WHERE item_id = ? ORDER BY id", (item_id,)
+        ).fetchall()
+        return [row_to_order(r) for r in rows]

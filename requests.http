@@ -42,3 +42,24 @@ POST {{base}}/api/items
 Content-Type: application/json
 
 { "title": "" }
+
+### Создать заказ для позиции 1
+POST http://localhost:8000/api/items/1/orders
+Content-Type: application/json
+
+{
+  "client": "Анна",
+  "quantity": 2
+}
+
+### Список заказов позиции 1
+GET http://localhost:8000/api/items/1/orders
+
+### Заказ недоступной позиции (ожидаем 409)
+POST http://localhost:8000/api/items/1/orders
+Content-Type: application/json
+
+{
+  "client": "Иван",
+  "quantity": 1
+}
