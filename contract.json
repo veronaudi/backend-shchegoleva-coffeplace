@@ -60,5 +60,8 @@
     "token_field": "access_token",
     "owner_field": "owner_id",
     "admin": { "username": "admin", "password": "admin-test-pass" }
-  }
+  },
+  "frontend_url": "http://localhost:5173",
+  "cookie": { "login_path": "/auth/session" },
+  "realtime": { "type": "sse", "path": "/api/events" }
 }
