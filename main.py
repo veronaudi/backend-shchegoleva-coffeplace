@@ -10,12 +10,26 @@ from dotenv import load_dotenv
 import base64
 import bcrypt
 
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from pathlib import Path
+
 load_dotenv()
 from db import get_conn, init_db
 
-app = FastAPI(title="Coffee Shop API")
+app = FastAPI(title="Coffee Shop")
 security = HTTPBasic(auto_error=False)
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+BASE_DIR = Path(__file__).resolve().parent
 
 @app.on_event("startup")
 def startup():
@@ -320,3 +334,21 @@ def list_orders(item_id: int):
             "SELECT * FROM orders WHERE item_id = ? ORDER BY id", (item_id,)
         ).fetchall()
         return [row_to_order(r) for r in rows]
+
+@app.get("/", response_class=HTMLResponse)
+def index():
+    return FileResponse(BASE_DIR / "templates" / "index.html")
+
+@app.post("/auth/login")
+def login(payload: UserRegister):
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM users WHERE username = ?", (payload.username,)
+        ).fetchone()
+    if not row or not verify_password(payload.password, row["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    return {"id": row["id"], "username": row["username"]}
+
+@app.post("/auth/session")
+def session_login(payload: UserRegister):
+    return login(payload)
