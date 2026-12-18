@@ -50,17 +50,17 @@ erDiagram
         int id PK
         string name
         float price
+        bool is_available
         string category
         int stock
         string description
-        bool is_available
     }
     ORDERS {
         int id PK
         int item_id FK
         string client
         int quantity
-        string created_at
+        string time_create
     }
 ```
 
