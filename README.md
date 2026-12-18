@@ -42,18 +42,25 @@ python manage.py runserver
 
 ## ER-диаграмма
 
-<!-- С лабы 2. Блок mermaid GitHub рисует сам. -->
 
 ```mermaid
 erDiagram
-    parents ||--o{ children : "имеет"
-    parents {
+    ITEMS ||--o{ ORDERS : "1:N"
+    ITEMS {
         int id PK
-        varchar title
+        string name
+        float price
+        string category
+        int stock
+        string description
+        bool is_available
     }
-    children {
+    ORDERS {
         int id PK
-        int parent_id FK
+        int item_id FK
+        string client
+        int quantity
+        string created_at
     }
 ```
 
