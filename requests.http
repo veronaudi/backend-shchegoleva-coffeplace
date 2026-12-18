@@ -35,7 +35,7 @@ GET {{base}}/api/items/1
 POST {{base}}/api/items
 Content-Type: application/json
 
-{ "title":
+{ "title": "" }
 
 ### Пустое обязательное поле, должен быть 400
 POST {{base}}/api/items
