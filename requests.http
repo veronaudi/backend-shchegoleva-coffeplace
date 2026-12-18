@@ -63,3 +63,40 @@ Content-Type: application/json
   "client": "Иван",
   "quantity": 1
 }
+
+### Регистрация
+POST http://localhost:8000/auth/register
+Content-Type: application/json
+
+{
+  "username": "anna",
+  "password": "secret"
+}
+
+### Текущий пользователь (Basic Auth)
+GET http://localhost:8000/auth/me
+Authorization: Basic YW5uYTpzZWNyZXQ=
+
+### Создать позицию (требует авторизации)
+POST http://localhost:8000/api/items
+Authorization: Basic YW5uYTpzZWNyZXQ=
+Content-Type: application/json
+
+{
+  "name": "Латте",
+  "price": 220,
+  "stock": 5
+}
+
+### Изменить (только свою)
+PATCH http://localhost:8000/api/items/1
+Authorization: Basic YW5uYTpzZWNyZXQ=
+Content-Type: application/json
+
+{
+  "price": 230
+}
+
+### Удалить (только свою)
+DELETE http://localhost:8000/api/items/1
+Authorization: Basic YW5uYTpzZWNyZXQ=
