@@ -289,7 +289,7 @@ def delete_item(item_id: int, user=Depends(get_current_user)):
 
 # ---------- Вложенный маршрут: заказы ----------
 @app.post("/api/items/{item_id}/orders", status_code=201, response_model=OrderOut)
-def create_order(item_id: int, payload: OrderCreate):
+def create_order(item_id: int, payload: OrderCreate, _user=Depends(get_current_user)):
     with get_conn() as conn:
         item = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
         if not item:
