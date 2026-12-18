@@ -26,8 +26,15 @@ class MenuItemCreate(BaseModel):
     category: Optional[str] = "coffee"
     stock: int = Field(0, ge=0)
     description: Optional[str] = ""
-    is_available: Optional[bool] = True
+    is_available: Optional[bool] = None
 
+class MenuItemUpdate(BaseModel):
+    name: Optional[str] = Field(None, min_length=1)
+    price: Optional[float] = Field(None, gt=0)
+    category: Optional[str] = None
+    stock: Optional[int] = Field(None, ge=0)
+    description: Optional[str] = None
+    is_available: Optional[bool] = None
 
 class MenuItemOut(BaseModel):
     id: int
@@ -90,6 +97,11 @@ def row_to_order(row) -> dict:
 # ---------- Items CRUD ----------
 @app.post("/api/items", status_code=201, response_model=MenuItemOut)
 def create_item(payload: MenuItemCreate):
+    is_available = (
+        payload.is_available
+        if payload.is_available is not None
+        else payload.stock > 0
+    )
     with get_conn() as conn:
         cur = conn.execute(
             """
@@ -102,7 +114,7 @@ def create_item(payload: MenuItemCreate):
                 payload.category or "coffee",
                 payload.stock,
                 payload.description or "",
-                1 if payload.is_available else 0,
+                1 if is_available else 0,
             ),
         )
         item_id = cur.lastrowid
@@ -111,7 +123,11 @@ def create_item(payload: MenuItemCreate):
 
 
 @app.get("/api/items", response_model=List[MenuItemOut])
-def list_items(category: Optional[str] = None, available: Optional[bool] = None):
+def list_items(
+    category: Optional[str] = None,
+    available: Optional[bool] = None,
+    q: Optional[str] = None,
+):
     query = "SELECT * FROM items"
     params = []
     conditions = []
@@ -120,6 +136,9 @@ def list_items(category: Optional[str] = None, available: Optional[bool] = None)
         params.append(category)
     if available is True:
         conditions.append("is_available = 1 AND stock > 0")
+    if q:
+        conditions.append("name LIKE ?")
+        params.append(f"%{q}%")
     if conditions:
         query += " WHERE " + " AND ".join(conditions)
     query += " ORDER BY id"
@@ -139,11 +158,25 @@ def get_item(item_id: int):
 
 
 @app.patch("/api/items/{item_id}", response_model=MenuItemOut)
-def patch_item(item_id: int, payload: MenuItemCreate):
+def patch_item(item_id: int, payload: MenuItemUpdate):
     with get_conn() as conn:
         existing = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
         if not existing:
             raise HTTPException(status_code=404, detail="Item not found")
+
+        data = payload.model_dump(exclude_unset=True)
+
+        name = data.get("name", existing["name"])
+        price = data.get("price", existing["price"])
+        category = data.get("category", existing["category"])
+        stock = data.get("stock", existing["stock"])
+        description = data.get("description", existing["description"])
+
+        if "is_available" in data:
+            is_available = data["is_available"]
+        else:
+            is_available = stock > 0
+
         conn.execute(
             """
             UPDATE items
@@ -151,18 +184,17 @@ def patch_item(item_id: int, payload: MenuItemCreate):
             WHERE id = ?
             """,
             (
-                payload.name,
-                payload.price,
-                payload.category or existing["category"],
-                payload.stock,
-                payload.description or "",
-                1 if payload.is_available else 0,
+                name,
+                price,
+                category,
+                stock,
+                description,
+                1 if is_available else 0,
                 item_id,
             ),
         )
         row = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
         return row_to_item(row)
-
 
 @app.delete("/api/items/{item_id}", status_code=204)
 def delete_item(item_id: int):

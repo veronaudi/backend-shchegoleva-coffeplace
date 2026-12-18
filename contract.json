@@ -23,5 +23,31 @@
     "param": "category",
     "value": "coffee",
     "other": "tea"
-  }
+  },
+
+  "text_field": "name",
+  "search": {
+    "param": "q",
+    "field": "name"
+  },
+  "child": {
+    "resource": "orders",
+    "create": {
+      "client": "Анна",
+      "quantity": 2
+    },
+    "parent_field": "item_id"
+  },
+  "rule": {
+    "description": "Нельзя заказать позицию, которой нет в наличии",
+    "parent": { "stock": 0 },
+    "setup": [],
+    "violate": {
+      "method": "POST",
+      "path": "/api/items/{id}/orders",
+      "body": { "client": "Иван", "quantity": 1 }
+    },
+    "expect_status": 409
+  },
+  "stats_path": "/api/items/stats"
 }
