@@ -11,6 +11,8 @@ const createPanel = document.getElementById("create-panel");
 const loginBtn = document.getElementById("open-login-btn");
 const logoutBtn = document.getElementById("logout-btn");
 const cardsEl = document.getElementById("cards");
+const registerBtn = document.getElementById("open-register-btn");
+const registerPanel = document.getElementById("register-panel");
 
 function showMessage(text, isError = true) {
   messageEl.textContent = text;
@@ -30,7 +32,9 @@ function setAuth(username, password) {
   createPanel.classList.remove("hidden");
   logoutBtn.classList.remove("hidden");
   loginBtn.classList.add("hidden");
+  registerBtn.classList.add("hidden");
   loginPanel.classList.add("hidden");
+  registerPanel.classList.add("hidden");
 }
 
 function clearAuth() {
@@ -40,7 +44,9 @@ function clearAuth() {
   createPanel.classList.add("hidden");
   logoutBtn.classList.add("hidden");
   loginBtn.classList.remove("hidden");
+  registerBtn.classList.remove("hidden");
   loginPanel.classList.add("hidden");
+  registerPanel.classList.add("hidden");
 }
 
 async function apiFetch(path, options = {}) {
@@ -48,6 +54,47 @@ async function apiFetch(path, options = {}) {
   if (authHeader) headers["Authorization"] = authHeader;
   return fetch(API_BASE + path, Object.assign({}, options, { headers }));
 }
+
+registerBtn.onclick = () => {
+  clearMessage();
+  loginPanel.classList.add("hidden");
+  registerPanel.classList.remove("hidden");
+};
+
+document.getElementById("register-cancel").onclick = () => {
+  registerPanel.classList.add("hidden");
+};
+
+document.getElementById("register-submit").onclick = async () => {
+  clearMessage();
+  const username = document.getElementById("reg-username").value.trim();
+  const password = document.getElementById("reg-password").value;
+  if (!username || !password) {
+    showMessage("Введите логин и пароль");
+    return;
+  }
+  try {
+    const res = await fetch(API_BASE + "/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password })
+    });
+    if (res.status === 201) {
+      showMessage("Регистрация успешна, теперь войдите", false);
+      registerPanel.classList.add("hidden");
+      document.getElementById("reg-username").value = "";
+      document.getElementById("reg-password").value = "";
+    } else if (res.status === 409) {
+      showMessage("Пользователь с таким логином уже существует");
+    } else if (res.status === 400) {
+      showMessage("Неверные данные (400)");
+    } else {
+      showMessage("Ошибка регистрации: " + res.status);
+    }
+  } catch (e) {
+    showMessage("Сервер недоступен");
+  }
+};
 
 async function loadItems() {
   try {

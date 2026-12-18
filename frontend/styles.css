@@ -36,10 +36,10 @@ body {
 
 /* Hero */
 .hero {
-  background: linear-gradient(135deg, var(--navy) 0%, var(--sky-blue) 100%);
+  background: var(--navy);
   color: white;
   padding: 64px 20px;
-  border-radius: 0 0 40px 40px;
+  border-radius: 0;
   margin-bottom: 40px;
   text-align: center;
 }
@@ -281,4 +281,20 @@ input:focus {
   .hero p { font-size: 1rem; }
   .category-chip { padding: 6px 12px; font-size: 0.8rem; }
   .food-card { padding: 16px; }
+}
+
+select {
+  flex: 1;
+  min-width: 160px;
+  padding: 10px 14px;
+  border: 1px solid #d8d1cd;
+  border-radius: 8px;
+  font-size: 0.95rem;
+  color: var(--navy);
+  background: white;
+  outline: none;
+}
+
+select:focus {
+  border-color: var(--sky-blue);
 }

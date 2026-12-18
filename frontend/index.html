@@ -18,6 +18,7 @@
       <div id="auth-status" class="hidden"></div>
       <div style="display:flex; gap:12px; flex-wrap:wrap;">
         <button id="open-login-btn" class="btn btn-outline">Войти</button>
+        <button id="open-register-btn" class="btn btn-outline">Регистрация</button>
         <button id="logout-btn" class="btn btn-outline hidden">Выйти</button>
       </div>
     </div>
@@ -35,6 +36,19 @@
       </div>
     </div>
 
+    <!-- Форма регистрации -->
+    <div id="register-panel" class="panel hidden">
+      <h2>Регистрация</h2>
+      <div class="form-row">
+        <input id="reg-username" placeholder="Логин" autocomplete="username">
+        <input id="reg-password" type="password" placeholder="Пароль" autocomplete="new-password">
+      </div>
+      <div class="form-row">
+        <button id="register-submit" class="btn">Зарегистрироваться</button>
+        <button id="register-cancel" class="btn btn-outline">Отмена</button>
+      </div>
+    </div>
+
     <!-- Форма создания -->
     <div id="create-panel" class="panel hidden">
       <h2>Новая позиция меню</h2>
@@ -42,7 +56,14 @@
         <input id="item-name" placeholder="Название">
         <input id="item-price" type="number" step="0.01" placeholder="Цена">
         <input id="item-stock" type="number" placeholder="Остаток" value="1">
-        <input id="item-category" placeholder="Категория" value="coffee">
+        <select id="item-category">
+          <option value="coffee">Кофе</option>
+          <option value="sweet_bakery">Выпечка сладкая</option>
+          <option value="savory_bakery">Выпечка сытная</option>
+          <option value="non_coffee_drinks">Напитки не кофе</option>
+          <option value="ready_meals">Готовые обеды</option>
+          <option value="desserts">Десерты</option>
+        </select>
       </div>
       <div class="form-row">
         <input id="item-description" placeholder="Описание" style="min-width:100%;">
@@ -57,8 +78,11 @@
     <div class="categories">
       <button class="category-chip active" data-category="">Все</button>
       <button class="category-chip" data-category="coffee">Кофе</button>
-      <button class="category-chip" data-category="tea">Чай</button>
-      <button class="category-chip" data-category="dessert">Десерты</button>
+      <button class="category-chip" data-category="sweet_bakery">Выпечка сладкая</button>
+      <button class="category-chip" data-category="savory_bakery">Выпечка сытная</button>
+      <button class="category-chip" data-category="non_coffee_drinks">Напитки не кофе</button>
+      <button class="category-chip" data-category="ready_meals">Готовые обеды</button>
+      <button class="category-chip" data-category="desserts">Десерты</button>
     </div>
 
     <div id="cards" class="cards-grid"></div>
