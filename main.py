@@ -1,17 +1,20 @@
 import os
 from datetime import datetime
 from typing import List, Optional
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Depends
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
-load_dotenv()
+import base64
+import bcrypt
 
+load_dotenv()
 from db import get_conn, init_db
 
-
 app = FastAPI(title="Coffee Shop API")
+security = HTTPBasic(auto_error=False)
 
 
 @app.on_event("startup")
@@ -20,6 +23,16 @@ def startup():
 
 
 # ---------- Модели ----------
+class UserRegister(BaseModel):
+    username: str = Field(..., min_length=1)
+    password: str = Field(..., min_length=1)
+
+
+class UserOut(BaseModel):
+    id: int
+    username: str
+
+
 class MenuItemCreate(BaseModel):
     name: str = Field(..., min_length=1)
     price: float = Field(..., gt=0)
@@ -44,6 +57,7 @@ class MenuItemOut(BaseModel):
     stock: int
     description: str
     is_available: bool
+    owner_id: Optional[int]
 
 
 class OrderCreate(BaseModel):
@@ -65,10 +79,68 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     return JSONResponse(status_code=400, content={"detail": exc.errors()})
 
 
+# ---------- Хэширование ----------
+def hash_password(password: str) -> str:
+    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+
+
+def verify_password(password: str, password_hash: str) -> bool:
+    return bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("utf-8"))
+
+
+# ---------- Аутентификация ----------
+def get_current_user(
+    credentials: Optional[HTTPBasicCredentials] = Depends(security),
+):
+    if credentials is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Not authenticated",
+            headers={"WWW-Authenticate": "Basic"},
+        )
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM users WHERE username = ?", (credentials.username,)
+        ).fetchone()
+    if not row or not verify_password(credentials.password, row["password_hash"]):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid credentials",
+            headers={"WWW-Authenticate": "Basic"},
+        )
+    return row
+
+
 # ---------- Health ----------
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+# ---------- Auth ----------
+@app.post("/auth/register", status_code=201, response_model=UserOut)
+def register(payload: UserRegister):
+    with get_conn() as conn:
+        exists = conn.execute(
+            "SELECT id FROM users WHERE username = ?", (payload.username,)
+        ).fetchone()
+        if exists:
+            raise HTTPException(status_code=409, detail="Username already exists")
+        cur = conn.execute(
+            "INSERT INTO users (username, password_hash, created_at) VALUES (?, ?, ?)",
+            (
+                payload.username,
+                hash_password(payload.password),
+                datetime.utcnow().isoformat(),
+            ),
+        )
+        user_id = cur.lastrowid
+        return {"id": user_id, "username": payload.username}
+
+
+@app.get("/auth/me", response_model=UserOut)
+def me(user=Depends(get_current_user)):
+    return {"id": user["id"], "username": user["username"]}
 
 
 # ---------- Вспомогательное ----------
@@ -81,6 +153,7 @@ def row_to_item(row) -> dict:
         "stock": row["stock"],
         "description": row["description"],
         "is_available": bool(row["is_available"]),
+        "owner_id": row["owner_id"],
     }
 
 
@@ -96,7 +169,7 @@ def row_to_order(row) -> dict:
 
 # ---------- Items CRUD ----------
 @app.post("/api/items", status_code=201, response_model=MenuItemOut)
-def create_item(payload: MenuItemCreate):
+def create_item(payload: MenuItemCreate, user=Depends(get_current_user)):
     is_available = (
         payload.is_available
         if payload.is_available is not None
@@ -105,8 +178,8 @@ def create_item(payload: MenuItemCreate):
     with get_conn() as conn:
         cur = conn.execute(
             """
-            INSERT INTO items (name, price, category, stock, description, is_available)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO items (name, price, category, stock, description, is_available, owner_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 payload.name,
@@ -115,6 +188,7 @@ def create_item(payload: MenuItemCreate):
                 payload.stock,
                 payload.description or "",
                 1 if is_available else 0,
+                user["id"],
             ),
         )
         item_id = cur.lastrowid
@@ -157,21 +231,27 @@ def get_item(item_id: int):
         return row_to_item(row)
 
 
+def check_owner(row, user):
+    if row["owner_id"] is None:
+        return
+    if row["owner_id"] != user["id"]:
+        raise HTTPException(status_code=403, detail="Forbidden")
+
+
 @app.patch("/api/items/{item_id}", response_model=MenuItemOut)
-def patch_item(item_id: int, payload: MenuItemUpdate):
+def patch_item(item_id: int, payload: MenuItemUpdate, user=Depends(get_current_user)):
     with get_conn() as conn:
         existing = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
         if not existing:
             raise HTTPException(status_code=404, detail="Item not found")
+        check_owner(existing, user)
 
         data = payload.model_dump(exclude_unset=True)
-
         name = data.get("name", existing["name"])
         price = data.get("price", existing["price"])
         category = data.get("category", existing["category"])
         stock = data.get("stock", existing["stock"])
         description = data.get("description", existing["description"])
-
         if "is_available" in data:
             is_available = data["is_available"]
         else:
@@ -196,12 +276,15 @@ def patch_item(item_id: int, payload: MenuItemUpdate):
         row = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
         return row_to_item(row)
 
+
 @app.delete("/api/items/{item_id}", status_code=204)
-def delete_item(item_id: int):
+def delete_item(item_id: int, user=Depends(get_current_user)):
     with get_conn() as conn:
-        cur = conn.execute("DELETE FROM items WHERE id = ?", (item_id,))
-        if cur.rowcount == 0:
+        existing = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
+        if not existing:
             raise HTTPException(status_code=404, detail="Item not found")
+        check_owner(existing, user)
+        conn.execute("DELETE FROM items WHERE id = ?", (item_id,))
 
 
 # ---------- Вложенный маршрут: заказы ----------
