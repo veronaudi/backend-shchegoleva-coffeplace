@@ -1,0 +1,230 @@
+const API_BASE = "http://localhost:8000";
+
+let authHeader = null;
+let currentUsername = null;
+let currentCategory = "";
+
+const messageEl = document.getElementById("message");
+const authStatusEl = document.getElementById("auth-status");
+const loginPanel = document.getElementById("login-panel");
+const createPanel = document.getElementById("create-panel");
+const loginBtn = document.getElementById("open-login-btn");
+const logoutBtn = document.getElementById("logout-btn");
+const cardsEl = document.getElementById("cards");
+
+function showMessage(text, isError = true) {
+  messageEl.textContent = text;
+  messageEl.className = "message " + (isError ? "error" : "ok");
+}
+
+function clearMessage() {
+  messageEl.className = "message";
+  messageEl.textContent = "";
+}
+
+function setAuth(username, password) {
+  authHeader = "Basic " + btoa(username + ":" + password);
+  currentUsername = username;
+  authStatusEl.textContent = "Вы вошли как " + username;
+  authStatusEl.classList.remove("hidden");
+  createPanel.classList.remove("hidden");
+  logoutBtn.classList.remove("hidden");
+  loginBtn.classList.add("hidden");
+  loginPanel.classList.add("hidden");
+}
+
+function clearAuth() {
+  authHeader = null;
+  currentUsername = null;
+  authStatusEl.classList.add("hidden");
+  createPanel.classList.add("hidden");
+  logoutBtn.classList.add("hidden");
+  loginBtn.classList.remove("hidden");
+  loginPanel.classList.add("hidden");
+}
+
+async function apiFetch(path, options = {}) {
+  const headers = Object.assign({}, options.headers || {});
+  if (authHeader) headers["Authorization"] = authHeader;
+  return fetch(API_BASE + path, Object.assign({}, options, { headers }));
+}
+
+async function loadItems() {
+  try {
+    const url = currentCategory
+      ? `/api/items?category=${encodeURIComponent(currentCategory)}`
+      : "/api/items";
+    const res = await apiFetch(url);
+    if (!res.ok) {
+      showMessage("Ошибка загрузки списка: " + res.status);
+      return;
+    }
+    const items = await res.json();
+    renderCards(items);
+  } catch (e) {
+    showMessage("Сервер недоступен");
+  }
+}
+
+function renderCards(items) {
+  cardsEl.textContent = "";
+  if (!items.length) {
+    const empty = document.createElement("p");
+    empty.textContent = "Пока нет позиций в меню.";
+    empty.style.color = "#214156";
+    cardsEl.appendChild(empty);
+    return;
+  }
+  items.forEach(item => {
+    const card = document.createElement("div");
+    card.className = "food-card fade-in";
+
+    const h3 = document.createElement("h3");
+    h3.textContent = item.name; // безопасно (XSS)
+
+    const desc = document.createElement("div");
+    desc.className = "description";
+    desc.textContent = item.description || "—";
+
+    const meta = document.createElement("div");
+    meta.className = "meta";
+
+    const price = document.createElement("div");
+    price.className = "price-tag";
+    price.textContent = item.price + " ";
+    const rub = document.createElement("span");
+    rub.textContent = "₽";
+    price.appendChild(rub);
+
+    const cat = document.createElement("div");
+    cat.className = "category-label";
+    cat.textContent = item.category;
+
+    meta.appendChild(price);
+    meta.appendChild(cat);
+
+    const stock = document.createElement("div");
+    stock.className = "stock-info";
+    stock.textContent = item.is_available
+      ? `В наличии: ${item.stock}`
+      : "Нет в наличии";
+
+    card.appendChild(h3);
+    card.appendChild(desc);
+    card.appendChild(meta);
+    card.appendChild(stock);
+
+    const delBtn = document.createElement("button");
+    delBtn.className = "btn btn-danger";
+    delBtn.textContent = "Удалить";
+    delBtn.onclick = () => deleteItem(item.id);
+    card.appendChild(delBtn);
+
+    cardsEl.appendChild(card);
+  });
+}
+
+async function deleteItem(id) {
+  clearMessage();
+  const res = await apiFetch("/api/items/" + id, { method: "DELETE" });
+  if (res.status === 204) {
+    showMessage("Позиция удалена", false);
+    loadItems();
+  } else if (res.status === 401) {
+    showMessage("Нужно войти, чтобы удалить запись");
+  } else if (res.status === 403) {
+    showMessage("Нельзя удалить чужую запись");
+  } else if (res.status === 404) {
+    showMessage("Запись уже удалена или не найдена");
+  } else {
+    showMessage("Ошибка удаления: " + res.status);
+  }
+}
+
+async function createItem() {
+  clearMessage();
+  const name = document.getElementById("item-name").value.trim();
+  const price = parseFloat(document.getElementById("item-price").value);
+  const stock = parseInt(document.getElementById("item-stock").value || "0", 10);
+  const category = document.getElementById("item-category").value.trim() || "coffee";
+  const description = document.getElementById("item-description").value.trim();
+
+  if (!name) {
+    showMessage("Введите название позиции");
+    return;
+  }
+  if (!price || price <= 0) {
+    showMessage("Цена должна быть больше 0");
+    return;
+  }
+
+  const res = await apiFetch("/api/items", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, price, stock, category, description })
+  });
+
+  if (res.status === 201) {
+    showMessage("Позиция создана", false);
+    document.getElementById("item-name").value = "";
+    document.getElementById("item-price").value = "";
+    document.getElementById("item-description").value = "";
+    loadItems();
+  } else if (res.status === 401) {
+    showMessage("Нужно войти, чтобы создать запись");
+  } else if (res.status === 400) {
+    showMessage("Неверные данные (400)");
+  } else {
+    showMessage("Ошибка создания: " + res.status);
+  }
+}
+
+loginBtn.onclick = () => {
+  clearMessage();
+  loginPanel.classList.remove("hidden");
+};
+
+document.getElementById("login-cancel").onclick = () => {
+  loginPanel.classList.add("hidden");
+};
+
+document.getElementById("login-submit").onclick = async () => {
+  clearMessage();
+  const username = document.getElementById("username").value.trim();
+  const password = document.getElementById("password").value;
+  if (!username || !password) {
+    showMessage("Введите логин и пароль");
+    return;
+  }
+  try {
+    const res = await fetch(API_BASE + "/auth/me", {
+      headers: { "Authorization": "Basic " + btoa(username + ":" + password) }
+    });
+    if (res.status === 200) {
+      setAuth(username, password);
+      showMessage("Вход выполнен", false);
+    } else {
+      showMessage("Неверный логин или пароль");
+    }
+  } catch (e) {
+    showMessage("Сервер недоступен");
+  }
+};
+
+logoutBtn.onclick = () => {
+  clearAuth();
+  showMessage("Вы вышли", false);
+};
+
+document.getElementById("create-submit").onclick = createItem;
+
+document.querySelectorAll(".category-chip").forEach(chip => {
+  chip.onclick = () => {
+    document.querySelectorAll(".category-chip").forEach(c => c.classList.remove("active"));
+    chip.classList.add("active");
+    currentCategory = chip.dataset.category;
+    loadItems();
+  };
+});
+
+loadItems();

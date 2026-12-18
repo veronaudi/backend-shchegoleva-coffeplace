@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Кофейня — Меню</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <div class="hero fade-in">
+    <h1>Кофейня «Бодрое утро»</h1>
+    <p>Свежий кофе и уютная атмосфера</p>
+  </div>
+
+  <div class="container">
+    <div class="topbar">
+      <div id="auth-status" class="hidden"></div>
+      <div style="display:flex; gap:12px; flex-wrap:wrap;">
+        <button id="open-login-btn" class="btn btn-outline">Войти</button>
+        <button id="logout-btn" class="btn btn-outline hidden">Выйти</button>
+      </div>
+    </div>
+
+    <!-- Форма входа -->
+    <div id="login-panel" class="panel hidden">
+      <h2>Вход</h2>
+      <div class="form-row">
+        <input id="username" placeholder="Логин" autocomplete="username">
+        <input id="password" type="password" placeholder="Пароль" autocomplete="current-password">
+      </div>
+      <div class="form-row">
+        <button id="login-submit" class="btn">Войти</button>
+        <button id="login-cancel" class="btn btn-outline">Отмена</button>
+      </div>
+    </div>
+
+    <!-- Форма создания -->
+    <div id="create-panel" class="panel hidden">
+      <h2>Новая позиция меню</h2>
+      <div class="form-row">
+        <input id="item-name" placeholder="Название">
+        <input id="item-price" type="number" step="0.01" placeholder="Цена">
+        <input id="item-stock" type="number" placeholder="Остаток" value="1">
+        <input id="item-category" placeholder="Категория" value="coffee">
+      </div>
+      <div class="form-row">
+        <input id="item-description" placeholder="Описание" style="min-width:100%;">
+      </div>
+      <div class="form-row">
+        <button id="create-submit" class="btn">Создать</button>
+      </div>
+    </div>
+
+    <div id="message" class="message"></div>
+
+    <div class="categories">
+      <button class="category-chip active" data-category="">Все</button>
+      <button class="category-chip" data-category="coffee">Кофе</button>
+      <button class="category-chip" data-category="tea">Чай</button>
+      <button class="category-chip" data-category="dessert">Десерты</button>
+    </div>
+
+    <div id="cards" class="cards-grid"></div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
