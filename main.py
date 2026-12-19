@@ -310,6 +310,8 @@ def create_order(item_id: int, payload: OrderCreate, _user=Depends(get_current_u
             raise HTTPException(status_code=404, detail="Item not found")
         if not item["is_available"] or item["stock"] <= 0:
             raise HTTPException(status_code=409, detail="Позиция отсутствует в наличии")
+        if item["stock"] < payload.quantity:
+            raise HTTPException(status_code=409, detail="Недостаточно остатка")
 
         created_at = datetime.utcnow().isoformat()
         cur = conn.execute(
@@ -320,9 +322,16 @@ def create_order(item_id: int, payload: OrderCreate, _user=Depends(get_current_u
             (item_id, payload.client, payload.quantity, created_at),
         )
         order_id = cur.lastrowid
+
+        new_stock = item["stock"] - payload.quantity
+        new_available = 1 if new_stock > 0 else 0
+        conn.execute(
+            "UPDATE items SET stock = ?, is_available = ? WHERE id = ?",
+            (new_stock, new_available, item_id),
+        )
+
         row = conn.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
         return row_to_order(row)
-
 
 @app.get("/api/items/{item_id}/orders", response_model=List[OrderOut])
 def list_orders(item_id: int):

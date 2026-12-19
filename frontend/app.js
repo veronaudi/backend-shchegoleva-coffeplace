@@ -3,7 +3,11 @@ const API_BASE = "http://localhost:8000";
 let authHeader = null;
 let currentUsername = null;
 let currentCategory = "";
+let cart = JSON.parse(localStorage.getItem("cart") || "[]");
 
+const cartPanel = document.getElementById("cart-panel");
+const cartItemsEl = document.getElementById("cart-items");
+const cartTotalEl = document.getElementById("cart-total");
 const messageEl = document.getElementById("message");
 const authStatusEl = document.getElementById("auth-status");
 const loginPanel = document.getElementById("login-panel");
@@ -13,6 +17,14 @@ const logoutBtn = document.getElementById("logout-btn");
 const cardsEl = document.getElementById("cards");
 const registerBtn = document.getElementById("open-register-btn");
 const registerPanel = document.getElementById("register-panel");
+const categoryNames = {
+  coffee: "Кофе",
+  sweet_bakery: "Выпечка сладкая",
+  savory_bakery: "Выпечка сытная",
+  non_coffee_drinks: "Напитки не кофе",
+  ready_meals: "Готовые обеды",
+  desserts: "Десерты"
+};
 
 function showMessage(text, isError = true) {
   messageEl.textContent = text;
@@ -143,9 +155,18 @@ function renderCards(items) {
     rub.textContent = "₽";
     price.appendChild(rub);
 
+    const categoryNames = {
+      coffee: "Кофе",
+      sweet_bakery: "Выпечка сладкая",
+      savory_bakery: "Выпечка сытная",
+      non_coffee_drinks: "Напитки не кофе",
+      ready_meals: "Готовые обеды",
+      desserts: "Десерты"
+    };
+
     const cat = document.createElement("div");
     cat.className = "category-label";
-    cat.textContent = item.category;
+    cat.textContent = categoryNames[item.category] || item.category;
 
     meta.appendChild(price);
     meta.appendChild(cat);
@@ -161,11 +182,24 @@ function renderCards(items) {
     card.appendChild(meta);
     card.appendChild(stock);
 
+    const actions = document.createElement("div");
+    actions.style.display = "flex";
+    actions.style.gap = "8px";
+    actions.style.marginTop = "8px";
+
+    const addBtn = document.createElement("button");
+    addBtn.className = "add-to-cart-btn";
+    addBtn.textContent = "+ В корзину";
+    addBtn.onclick = () => addToCart(item);
+    actions.appendChild(addBtn);
+
     const delBtn = document.createElement("button");
     delBtn.className = "btn btn-danger";
     delBtn.textContent = "Удалить";
     delBtn.onclick = () => deleteItem(item.id);
-    card.appendChild(delBtn);
+    actions.appendChild(delBtn);
+
+    card.appendChild(actions);
 
     cardsEl.appendChild(card);
   });
@@ -273,5 +307,142 @@ document.querySelectorAll(".category-chip").forEach(chip => {
     loadItems();
   };
 });
+
+function saveCart() {
+  localStorage.setItem("cart", JSON.stringify(cart));
+}
+
+function renderCart() {
+  cartItemsEl.textContent = "";
+  if (!cart.length) {
+    cartPanel.classList.add("hidden");
+    return;
+  }
+  cartPanel.classList.remove("hidden");
+
+  let total = 0;
+  cart.forEach(entry => {
+    total += entry.price * entry.quantity;
+
+    const row = document.createElement("div");
+    row.className = "cart-item";
+
+    const name = document.createElement("div");
+    name.className = "name";
+    name.textContent = entry.name;
+
+    const controls = document.createElement("div");
+    controls.className = "qty-controls";
+
+    const minus = document.createElement("button");
+    minus.textContent = "−";
+    minus.onclick = () => {
+      entry.quantity -= 1;
+      if (entry.quantity <= 0) {
+        cart = cart.filter(c => c.id !== entry.id);
+      }
+      saveCart();
+      renderCart();
+    };
+
+    const qty = document.createElement("span");
+    qty.textContent = entry.quantity;
+
+    const plus = document.createElement("button");
+    plus.textContent = "+";
+    plus.onclick = () => {
+      entry.quantity += 1;
+      saveCart();
+      renderCart();
+    };
+
+    controls.appendChild(minus);
+    controls.appendChild(qty);
+    controls.appendChild(plus);
+
+    const price = document.createElement("div");
+    price.className = "price-tag";
+    price.textContent = (entry.price * entry.quantity) + " ";
+
+    row.appendChild(name);
+    row.appendChild(controls);
+    row.appendChild(price);
+    cartItemsEl.appendChild(row);
+  });
+
+  cartTotalEl.textContent = "Итого: " + total + " ₽";
+}
+
+function addToCart(item) {
+  if (!item.is_available || item.stock <= 0) {
+    showMessage("Позиция отсутствует в наличии");
+    return;
+  }
+  const existing = cart.find(c => c.id === item.id);
+  if (existing) {
+    existing.quantity += 1;
+  } else {
+    cart.push({
+      id: item.id,
+      name: item.name,
+      price: item.price,
+      quantity: 1
+    });
+  }
+  saveCart();
+  renderCart();
+  showMessage(`«${item.name}» добавлено в корзину`, false);
+}
+
+async function checkout() {
+  clearMessage();
+  if (!authHeader) {
+    showMessage("Чтобы оформить заказ, нужно войти");
+    return;
+  }
+  if (!cart.length) {
+    showMessage("Корзина пуста");
+    return;
+  }
+
+  for (const entry of cart) {
+    const res = await apiFetch(`/api/items/${entry.id}/orders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        client: currentUsername || "guest",
+        quantity: entry.quantity
+      })
+    });
+    if (res.status !== 201) {
+      if (res.status === 401) {
+        showMessage("Нужно войти, чтобы оформить заказ");
+      } else if (res.status === 409) {
+        showMessage(`Недостаточно остатка для «${entry.name}»`);
+      } else if (res.status === 404) {
+        showMessage(`Позиция «${entry.name}» не найдена`);
+      } else {
+        showMessage("Ошибка оформления: " + res.status);
+      }
+      return;
+    }
+  }
+
+  cart = [];
+  saveCart();
+  renderCart();
+  showMessage("Заказ оформлен", false);
+  loadItems();
+}
+
+document.getElementById("checkout-btn").onclick = checkout;
+document.getElementById("clear-cart-btn").onclick = () => {
+  cart = [];
+  saveCart();
+  renderCart();
+  showMessage("Корзина очищена", false);
+};
+
+renderCart();
 
 loadItems();

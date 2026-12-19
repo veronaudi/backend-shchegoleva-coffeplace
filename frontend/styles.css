@@ -298,3 +298,81 @@ select {
 select:focus {
   border-color: var(--sky-blue);
 }
+
+/* Кнопка добавления в корзину */
+.add-to-cart-btn {
+  background: var(--beige);
+  color: var(--navy);
+  border: 2px solid var(--azalea);
+  border-radius: 30px;
+  padding: 8px 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  font-size: 0.9rem;
+}
+
+.add-to-cart-btn:hover {
+  background: var(--pale-pink);
+}
+
+/* Корзина */
+.cart-panel {
+  background: white;
+  border-radius: 16px;
+  padding: 24px;
+  box-shadow: 0 8px 24px rgba(33, 65, 86, 0.12);
+  margin-bottom: 32px;
+}
+
+.cart-item {
+  background-color: white;
+  border-radius: 12px;
+  padding: 16px;
+  margin-bottom: 12px;
+  border-left: 4px solid var(--azalea);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cart-item .name {
+  font-weight: 600;
+  color: var(--navy);
+}
+
+.cart-item .qty-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cart-item .qty-controls button {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--navy);
+  background: white;
+  color: var(--navy);
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.cart-item .qty-controls button:hover {
+  background: var(--beige);
+}
+
+.cart-total {
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: var(--navy);
+  margin: 12px 0;
+}
+
+.cart-actions {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
