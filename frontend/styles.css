@@ -376,3 +376,5 @@ select:focus {
   gap: 12px;
   flex-wrap: wrap;
 }
+
+.back-link { margin-bottom: 16px; }
