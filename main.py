@@ -9,9 +9,6 @@ from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 import base64
 import bcrypt
-import asyncio
-import json
-from fastapi.responses import StreamingResponse
 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
@@ -22,50 +19,6 @@ load_dotenv()
 from db import get_conn, init_db
 
 app = FastAPI(title="Coffee Shop")
-sse_subscribers: list[asyncio.Queue] = []
-
-
-def notify_items_changed():
-    """Разослать событие всем открытым вкладкам."""
-    for q in list(sse_subscribers):
-        try:
-            q.put_nowait("items_changed")
-        except Exception:
-            pass
-
-
-@app.get("/api/events")
-async def events(request: Request):
-    queue: asyncio.Queue = asyncio.Queue()
-    sse_subscribers.append(queue)
-
-    async def event_generator():
-        try:
-            # первое событие, чтобы браузер сразу установил соединение
-            yield "event: connected\ndata: ok\n\n"
-            while True:
-                if await request.is_disconnected():
-                    break
-                try:
-                    event_name = await asyncio.wait_for(queue.get(), timeout=15)
-                    yield f"event: {event_name}\ndata: changed\n\n"
-                except asyncio.TimeoutError:
-                    # keep-alive комментарий, чтобы соединение не рвалось
-                    yield ": keep-alive\n\n"
-        finally:
-            if queue in sse_subscribers:
-                sse_subscribers.remove(queue)
-
-    return StreamingResponse(
-        event_generator(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-        },
-    )
-
 security = HTTPBasic(auto_error=False)
 
 app.add_middleware(
@@ -75,29 +28,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-from fastapi.responses import RedirectResponse
-
-@app.get("/")
-def root():
-    return RedirectResponse(url="http://localhost:5173")
-
-
-
-@app.middleware("http")
-async def security_headers(request: Request, call_next):
-    response = await call_next(request)
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["Content-Security-Policy"] = (
-        "default-src 'self'; "
-        "script-src 'self'; "
-        "style-src 'self'; "
-        "img-src 'self' data:; "
-        "connect-src 'self' http://localhost:8000 http://127.0.0.1:8000 http://localhost:5173 http://127.0.0.1:5173; "
-        "object-src 'none'; "
-        "base-uri 'self'"
-    )
-    return response
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -277,7 +207,6 @@ def create_item(payload: MenuItemCreate, user=Depends(get_current_user)):
         )
         item_id = cur.lastrowid
         row = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
-        notify_items_changed()
         return row_to_item(row)
 
 
@@ -359,7 +288,6 @@ def patch_item(item_id: int, payload: MenuItemUpdate, user=Depends(get_current_u
             ),
         )
         row = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
-        notify_items_changed()
         return row_to_item(row)
 
 
@@ -371,7 +299,6 @@ def delete_item(item_id: int, user=Depends(get_current_user)):
             raise HTTPException(status_code=404, detail="Item not found")
         check_owner(existing, user)
         conn.execute("DELETE FROM items WHERE id = ?", (item_id,))
-        notify_items_changed()
 
 
 # ---------- Вложенный маршрут: заказы ----------
@@ -402,7 +329,7 @@ def create_order(item_id: int, payload: OrderCreate, _user=Depends(get_current_u
             "UPDATE items SET stock = ?, is_available = ? WHERE id = ?",
             (new_stock, new_available, item_id),
         )
-        notify_items_changed()
+
         row = conn.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
         return row_to_order(row)
 
@@ -416,6 +343,10 @@ def list_orders(item_id: int):
             "SELECT * FROM orders WHERE item_id = ? ORDER BY id", (item_id,)
         ).fetchall()
         return [row_to_order(r) for r in rows]
+
+@app.get("/", response_class=HTMLResponse)
+def index():
+    return FileResponse(BASE_DIR / "templates" / "index.html")
 
 @app.post("/auth/login")
 def login(payload: UserRegister):

@@ -17,7 +17,6 @@ const logoutBtn = document.getElementById("logout-btn");
 const cardsEl = document.getElementById("cards");
 const registerBtn = document.getElementById("open-register-btn");
 const registerPanel = document.getElementById("register-panel");
-
 const categoryNames = {
   coffee: "Кофе",
   sweet_bakery: "Выпечка сладкая",
@@ -26,10 +25,6 @@ const categoryNames = {
   ready_meals: "Готовые обеды",
   desserts: "Десерты"
 };
-
-function toBase64(str) {
-  return btoa(unescape(encodeURIComponent(str)));
-}
 
 function showMessage(text, isError = true) {
   messageEl.textContent = text;
@@ -42,7 +37,7 @@ function clearMessage() {
 }
 
 function setAuth(username, password) {
-  authHeader = "Basic " + toBase64(username + ":" + password);
+  authHeader = "Basic " + btoa(username + ":" + password);
   currentUsername = username;
   authStatusEl.textContent = "Вы вошли как " + username;
   authStatusEl.classList.remove("hidden");
@@ -144,7 +139,7 @@ function renderCards(items) {
     card.className = "food-card fade-in";
 
     const h3 = document.createElement("h3");
-    h3.textContent = item.name;
+    h3.textContent = item.name; // безопасно (XSS)
 
     const desc = document.createElement("div");
     desc.className = "description";
@@ -159,6 +154,15 @@ function renderCards(items) {
     const rub = document.createElement("span");
     rub.textContent = "₽";
     price.appendChild(rub);
+
+    const categoryNames = {
+      coffee: "Кофе",
+      sweet_bakery: "Выпечка сладкая",
+      savory_bakery: "Выпечка сытная",
+      non_coffee_drinks: "Напитки не кофе",
+      ready_meals: "Готовые обеды",
+      desserts: "Десерты"
+    };
 
     const cat = document.createElement("div");
     cat.className = "category-label";
@@ -183,12 +187,6 @@ function renderCards(items) {
     actions.style.gap = "8px";
     actions.style.marginTop = "8px";
 
-    const openBtn = document.createElement("a");
-    openBtn.className = "btn btn-outline";
-    openBtn.textContent = "Открыть";
-    openBtn.href = `item.html?id=${item.id}`;
-    actions.appendChild(openBtn);
-
     const addBtn = document.createElement("button");
     addBtn.className = "add-to-cart-btn";
     addBtn.textContent = "+ В корзину";
@@ -202,6 +200,7 @@ function renderCards(items) {
     actions.appendChild(delBtn);
 
     card.appendChild(actions);
+
     cardsEl.appendChild(card);
   });
 }
@@ -280,7 +279,7 @@ document.getElementById("login-submit").onclick = async () => {
   }
   try {
     const res = await fetch(API_BASE + "/auth/me", {
-      headers: { "Authorization": "Basic " + toBase64(username + ":" + password) }
+      headers: { "Authorization": "Basic " + btoa(username + ":" + password) }
     });
     if (res.status === 200) {
       setAuth(username, password);
@@ -444,22 +443,6 @@ document.getElementById("clear-cart-btn").onclick = () => {
   showMessage("Корзина очищена", false);
 };
 
-let eventSource = null;
-
-function connectEvents() {
-  if (eventSource) return;
-  eventSource = new EventSource(API_BASE + "/api/events");
-
-  eventSource.addEventListener("items_changed", () => {
-    loadItems();
-  });
-
-  eventSource.onerror = () => {
-    // браузер сам переподключится
-  };
-}
-
-connectEvents();
-
 renderCart();
+
 loadItems();
