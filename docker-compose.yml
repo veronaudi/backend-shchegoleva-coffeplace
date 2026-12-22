@@ -1,0 +1,29 @@
+services:
+  backend:
+    build: .
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=${DATABASE_URL}
+      - SECOND_SERVICE_URL=${SECOND_SERVICE_URL}
+    volumes:
+      - coffee_data:/data
+    ports:
+      - "8000:8000"
+    depends_on:
+      - reports
+
+  reports:
+    build: ./second_service
+    ports:
+      - "8001:8001"
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
+
+volumes:
+  coffee_data:

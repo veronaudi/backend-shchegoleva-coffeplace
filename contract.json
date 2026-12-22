@@ -24,7 +24,6 @@
     "value": "coffee",
     "other": "tea"
   },
-
   "text_field": "name",
   "search": {
     "param": "q",
@@ -63,5 +62,19 @@
   },
   "frontend_url": "http://localhost:5173",
   "cookie": { "login_path": "/auth/session" },
-  "realtime": { "type": "sse", "path": "/api/events" }
+  "realtime": { "type": "sse", "path": "/api/events" },
+  "compose_service": "backend",
+  "second_service": {
+    "name": "reports",
+    "trigger": {
+      "method": "POST",
+      "path": "/api/items/{id}/orders",
+      "body": { "client": "Иванов", "quantity": 1 }
+    },
+    "expect_when_down": [502, 503, 504]
+  },
+  "proxy_url": null,
+  "cache": null,
+  "broker": null,
+  "public_url": null
 }

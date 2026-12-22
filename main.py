@@ -1,4 +1,6 @@
 import os
+import time
+import httpx
 from datetime import datetime
 from typing import List, Optional
 from fastapi import FastAPI, HTTPException, Request, Depends
@@ -9,6 +11,7 @@ from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 import base64
 import bcrypt
+from fastapi.responses import RedirectResponse
 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
@@ -19,6 +22,15 @@ load_dotenv()
 from db import get_conn, init_db
 
 app = FastAPI(title="Coffee Shop")
+
+@app.middleware("http")
+async def log_requests(request: Request, call_next):
+    start = time.time()
+    response = await call_next(request)
+    ms = (time.time() - start) * 1000
+    print(f"{request.method} {request.url.path} {response.status_code} {ms:.1f}ms")
+    return response
+
 security = HTTPBasic(auto_error=False)
 
 app.add_middleware(
@@ -30,6 +42,7 @@ app.add_middleware(
 )
 
 BASE_DIR = Path(__file__).resolve().parent
+SECOND_SERVICE_URL = os.getenv("SECOND_SERVICE_URL", "http://reports:8001")
 
 @app.on_event("startup")
 def startup():
@@ -302,8 +315,38 @@ def delete_item(item_id: int, user=Depends(get_current_user)):
 
 
 # ---------- Вложенный маршрут: заказы ----------
+@app.get("/api/items/{item_id}/orders", response_model=List[OrderOut])
+def list_orders(item_id: int):
+    with get_conn() as conn:
+        item = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
+        if not item:
+            raise HTTPException(status_code=404, detail="Item not found")
+        rows = conn.execute(
+            "SELECT * FROM orders WHERE item_id = ? ORDER BY id", (item_id,)
+        ).fetchall()
+        return [row_to_order(r) for r in rows]
+
+@app.get("/")
+def root():
+    return RedirectResponse(url="http://localhost:5173")
+
+@app.post("/auth/login")
+def login(payload: UserRegister):
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM users WHERE username = ?", (payload.username,)
+        ).fetchone()
+    if not row or not verify_password(payload.password, row["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    return {"id": row["id"], "username": row["username"]}
+
+@app.post("/auth/session")
+def session_login(payload: UserRegister):
+    return login(payload)
+
+
 @app.post("/api/items/{item_id}/orders", status_code=201, response_model=OrderOut)
-def create_order(item_id: int, payload: OrderCreate, _user=Depends(get_current_user)):
+async def create_order(item_id: int, payload: OrderCreate, _user=Depends(get_current_user)):
     with get_conn() as conn:
         item = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
         if not item:
@@ -329,35 +372,17 @@ def create_order(item_id: int, payload: OrderCreate, _user=Depends(get_current_u
             "UPDATE items SET stock = ?, is_available = ? WHERE id = ?",
             (new_stock, new_available, item_id),
         )
-
         row = conn.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
-        return row_to_order(row)
+        result = row_to_order(row)
 
-@app.get("/api/items/{item_id}/orders", response_model=List[OrderOut])
-def list_orders(item_id: int):
-    with get_conn() as conn:
-        item = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
-        if not item:
-            raise HTTPException(status_code=404, detail="Item not found")
-        rows = conn.execute(
-            "SELECT * FROM orders WHERE item_id = ? ORDER BY id", (item_id,)
-        ).fetchall()
-        return [row_to_order(r) for r in rows]
+    # Обращение ко второму сервису по HTTP
+    try:
+        async with httpx.AsyncClient(timeout=3.0) as client:
+            await client.post(
+                f"{SECOND_SERVICE_URL}/notify",
+                json={"tag": payload.client, "item_id": item_id, "quantity": payload.quantity},
+            )
+    except Exception:
+        raise HTTPException(status_code=503, detail="Второй сервис недоступен")
 
-@app.get("/", response_class=HTMLResponse)
-def index():
-    return FileResponse(BASE_DIR / "templates" / "index.html")
-
-@app.post("/auth/login")
-def login(payload: UserRegister):
-    with get_conn() as conn:
-        row = conn.execute(
-            "SELECT * FROM users WHERE username = ?", (payload.username,)
-        ).fetchone()
-    if not row or not verify_password(payload.password, row["password_hash"]):
-        raise HTTPException(status_code=401, detail="Invalid credentials")
-    return {"id": row["id"], "username": row["username"]}
-
-@app.post("/auth/session")
-def session_login(payload: UserRegister):
-    return login(payload)
+    return result

@@ -11,6 +11,7 @@ DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./coffee.db")
 
 def _db_path() -> str:
     if DATABASE_URL.startswith("sqlite:///"):
+        # sqlite:////data/coffee.db -> /data/coffee.db
         return DATABASE_URL.replace("sqlite:///", "", 1)
     return DATABASE_URL
 
