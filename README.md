@@ -7,19 +7,20 @@
 | Главная сущность | Позиция меню |
 | Связанная сущность (1:N) | Заказ |
 | Фишка | Учёт остатков и автосписание при заказе |
-| Стек | Python, Django, SQLite, FastAPI |
+| Стек | Python, SQLite, FastAPI, Uvicorn |
 
 ## Как запустить
 
 ```bash
-git clone https://github.com/veronaudi/backend-shchegoleva-coffeplace
-cd coffeeplace
+git clone https://github.com/veronaudi/bak.git
+cd bak
 python -m venv venv
 source venv/bin/activate        # Windows: venv\Scripts\activate
 pip install -r requirements.txt
-python manage.py migrate
-python manage.py loaddata fixtures/menu.json
-python manage.py runserver
+python -m uvicorn main:app --reload --port 8000
+
+cd frontend
+python -m http.server 5173
 ```
 
 Сервис работает на `http://localhost:8000`. Запросы для демонстрации лежат в `requests.http`.
