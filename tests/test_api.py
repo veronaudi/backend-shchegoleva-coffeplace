@@ -3,7 +3,7 @@ import tempfile
 import pytest
 from fastapi.testclient import TestClient
 
-# Указываем временную БД до импорта main
+# временная БД
 tmp_db = os.path.join(tempfile.gettempdir(), "test_coffee.db")
 if os.path.exists(tmp_db):
     os.remove(tmp_db)
@@ -12,7 +12,7 @@ os.environ["DATABASE_URL"] = f"sqlite:///{tmp_db}"
 from main import app  # noqa: E402
 from db import init_db  # noqa: E402
 
-# Явно создаём таблицы, чтобы не зависеть от startup-события
+# Явно создаём таблицы
 init_db()
 
 client = TestClient(app)
