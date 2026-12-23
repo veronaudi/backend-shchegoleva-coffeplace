@@ -26,6 +26,12 @@ app = FastAPI(title="Coffee Shop")
 REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/0")
 redis_client = redis.Redis.from_url(REDIS_URL, decode_responses=True)
 
+def cache_delete(key: str):
+    try:
+        redis_client.delete(key)
+    except Exception:
+        pass
+
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
     start = time.time()
@@ -223,7 +229,7 @@ def create_item(payload: MenuItemCreate, user=Depends(get_current_user)):
         )
         item_id = cur.lastrowid
         row = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
-        redis_client.delete("items_stats")
+        cache_delete("items_stats")
         return row_to_item(row)
 
 
@@ -256,13 +262,19 @@ def list_items(
 @app.get("/api/items/stats")
 def items_stats(response: Response):
     cache_key = "items_stats"
-    cached = redis_client.get(cache_key)
+    cached = None
+    try:
+        cached = redis_client.get(cache_key)
+    except Exception:
+        cached = None
+
     if cached:
         return Response(
             content=cached,
             media_type="application/json",
             headers={"X-Cache": "HIT"},
         )
+
     with get_conn() as conn:
         rows = conn.execute(
             """
@@ -274,7 +286,11 @@ def items_stats(response: Response):
         result = [dict(r) for r in rows]
 
     payload = json_lib.dumps(result)
-    redis_client.set(cache_key, payload, ex=60)
+    try:
+        redis_client.set(cache_key, payload, ex=60)
+    except Exception:
+        pass
+
     return Response(
         content=payload,
         media_type="application/json",
