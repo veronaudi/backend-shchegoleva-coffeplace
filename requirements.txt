@@ -4,3 +4,4 @@ python-dotenv
 bcrypt
 jinja2
 httpx
+redis

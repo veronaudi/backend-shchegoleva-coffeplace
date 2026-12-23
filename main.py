@@ -9,19 +9,22 @@ from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
-import base64
 import bcrypt
 from fastapi.responses import RedirectResponse
+import redis
 
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse
-from fastapi.staticfiles import StaticFiles
 from pathlib import Path
+from fastapi import Response
+import json as json_lib
 
 load_dotenv()
 from db import get_conn, init_db
 
 app = FastAPI(title="Coffee Shop")
+
+REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/0")
+redis_client = redis.Redis.from_url(REDIS_URL, decode_responses=True)
 
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
@@ -220,6 +223,7 @@ def create_item(payload: MenuItemCreate, user=Depends(get_current_user)):
         )
         item_id = cur.lastrowid
         row = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
+        redis_client.delete("items_stats")
         return row_to_item(row)
 
 
@@ -247,6 +251,35 @@ def list_items(
     with get_conn() as conn:
         rows = conn.execute(query, params).fetchall()
         return [row_to_item(r) for r in rows]
+
+#redis
+@app.get("/api/items/stats")
+def items_stats(response: Response):
+    cache_key = "items_stats"
+    cached = redis_client.get(cache_key)
+    if cached:
+        return Response(
+            content=cached,
+            media_type="application/json",
+            headers={"X-Cache": "HIT"},
+        )
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT category, COUNT(*) AS count, SUM(stock) AS total_stock
+            FROM items
+            GROUP BY category
+            """
+        ).fetchall()
+        result = [dict(r) for r in rows]
+
+    payload = json_lib.dumps(result)
+    redis_client.set(cache_key, payload, ex=60)
+    return Response(
+        content=payload,
+        media_type="application/json",
+        headers={"X-Cache": "MISS"},
+    )
 
 
 @app.get("/api/items/{item_id}", response_model=MenuItemOut)
@@ -301,6 +334,7 @@ def patch_item(item_id: int, payload: MenuItemUpdate, user=Depends(get_current_u
             ),
         )
         row = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
+        redis_client.delete("items_stats")
         return row_to_item(row)
 
 
@@ -311,6 +345,7 @@ def delete_item(item_id: int, user=Depends(get_current_user)):
         if not existing:
             raise HTTPException(status_code=404, detail="Item not found")
         check_owner(existing, user)
+        redis_client.delete("items_stats")
         conn.execute("DELETE FROM items WHERE id = ?", (item_id,))
 
 
@@ -373,6 +408,7 @@ async def create_order(item_id: int, payload: OrderCreate, _user=Depends(get_cur
             (new_stock, new_available, item_id),
         )
         row = conn.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
+        redis_client.delete("items_stats")
         result = row_to_order(row)
 
     # Обращение ко второму сервису по HTTP
