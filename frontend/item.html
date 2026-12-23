@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>Позиция меню</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="hero fade-in">
+    <h1>Позиция меню</h1>
+    <p>Редактирование и связанные заказы</p>
+  </div>
+
+  <div class="container">
+    <div class="back-link">
+      <a href="index.html" class="btn btn-outline">← Назад к меню</a>
+    </div>
+
+    <div id="item-info" class="panel"></div>
+
+    <!-- Редактирование позиции -->
+    <div class="panel">
+      <h2>Редактировать позицию</h2>
+      <div class="form-row">
+        <input id="edit-name" placeholder="Название">
+        <input id="edit-price" type="number" step="0.01" placeholder="Цена">
+        <input id="edit-stock" type="number" placeholder="Остаток">
+      </div>
+      <div class="form-row">
+        <input id="edit-description" placeholder="Описание">
+      </div>
+      <div class="form-row">
+        <input id="auth-username" placeholder="Логин (Basic)">
+        <input id="auth-password" type="password" placeholder="Пароль (Basic)">
+      </div>
+      <div class="form-row">
+        <button id="edit-submit" class="btn">Сохранить</button>
+      </div>
+    </div>
+
+    <!-- Добавление заказа -->
+    <div class="panel">
+      <h2>Добавить заказ</h2>
+      <div class="form-row">
+        <input id="order-client" placeholder="Клиент">
+        <input id="order-quantity" type="number" min="1" value="1" placeholder="Количество">
+      </div>
+      <div class="form-row">
+        <button id="order-submit" class="btn">Оформить заказ</button>
+      </div>
+    </div>
+
+    <div id="message" class="message"></div>
+
+    <!-- Список заказов -->
+    <div class="panel">
+      <h2>Заказы этой позиции</h2>
+      <div id="orders-list"></div>
+    </div>
+  </div>
+
+  <script src="item.js"></script>
+</body>
+</html>

@@ -376,3 +376,7 @@ select:focus {
   gap: 12px;
   flex-wrap: wrap;
 }
+
+.full-width {
+  min-width: 100%;
+}
