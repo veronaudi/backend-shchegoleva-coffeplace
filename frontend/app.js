@@ -193,6 +193,12 @@ function renderCards(items) {
     addBtn.onclick = () => addToCart(item);
     actions.appendChild(addBtn);
 
+    const openBtn = document.createElement("a");
+    openBtn.className = "btn btn-outline";
+    openBtn.textContent = "Открыть";
+    openBtn.href = `item.html?id=${item.id}`;
+    actions.appendChild(openBtn);
+
     const delBtn = document.createElement("button");
     delBtn.className = "btn btn-danger";
     delBtn.textContent = "Удалить";
