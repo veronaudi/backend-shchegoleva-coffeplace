@@ -1,4 +1,10 @@
-const API_BASE = "";
+const API_BASE =
+  window.location.port === "8080"
+    ? ""                                   // через Nginx (8080) — запросы идут на тот же origin
+    : window.location.port === "5173"
+      ? "http://localhost:8080"            // локальный http.server на 5173 — идём через Nginx
+      : "http://localhost:8000";           // всё остальное
+
 const params = new URLSearchParams(window.location.search);
 const itemId = params.get("id");
 
